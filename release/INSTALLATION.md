@@ -36,9 +36,11 @@ Before installation, verify the APK signature:
 2. Open MacDroid on Android.
 3. Select the discovered Mac.
 4. Test the HTTP connection.
-5. Tap **Pair with this Mac**, then **Approve pending pairing** on Android.
-6. Use **Select and upload a file** to send an Android file to the Mac.
-7. Use **List Mac files** and **Download latest Mac file** to retrieve a file from the Mac.
-8. Use **Synchronize clipboard** for manual text clipboard exchange while the app is foregrounded.
+5. Tap **Pair with this Mac** on Android.
+6. On the Mac, from the project root, run `.venv/bin/python server.py pairing pending`, verify the device, then run `.venv/bin/python server.py pairing approve REQUEST_ID` or `reject REQUEST_ID`.
+7. Tap **Check pairing status** on Android to receive the approved pairing token.
+8. Use **Select and upload a file** to send an Android file to the Mac.
+9. Use **List Mac files** and **Download latest Mac file** to retrieve a file from the Mac.
+10. Use **Synchronize clipboard** for manual text clipboard exchange while the app is foregrounded.
 
-Pairing approval currently happens through the Android app; there is no independent Mac-side approval UI. Pair only on a trusted local network. The Android UI does not currently offer unpairing, pause/resume, or a transfer history screen.
+Host approval uses a loopback-only API through the Mac-side CLI. HTTP is cleartext and can be intercepted on the network; use only a trusted local network. The Android UI does not currently offer unpairing, pause/resume, or a transfer history screen.

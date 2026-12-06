@@ -5,6 +5,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,10 +58,32 @@ class MacDroidHttpClient {
         return requestJson(service, "POST", "/api/v1/pair/request", body)
     }
 
-    fun approvePairing(service: MacDroidService, requestId: String): JSONObject {
-        val body = JSONObject().put("request_id", requestId)
-        return requestJson(service, "POST", "/api/v1/pair/approve", body)
-    }
+    fun getPairingStatus(
+        service: MacDroidService,
+        requestId: String,
+        pollSecret: String,
+    ): JSONObject =
+        requestJson(
+            service,
+            "GET",
+            "/api/v1/pair/status?request_id=${
+                URLEncoder.encode(requestId, StandardCharsets.UTF_8.name())
+            }",
+            headers = mapOf("X-Pairing-Secret" to pollSecret),
+        )
+
+    fun acknowledgePairing(
+        service: MacDroidService,
+        requestId: String,
+        pollSecret: String,
+    ): JSONObject =
+        requestJson(
+            service,
+            "POST",
+            "/api/v1/pair/ack",
+            JSONObject().put("request_id", requestId),
+            headers = mapOf("X-Pairing-Secret" to pollSecret),
+        )
 
     fun getStatus(service: MacDroidService, token: String): JSONObject =
         requestJson(service, "GET", "/api/v1/status", token = token)
@@ -194,12 +217,14 @@ class MacDroidHttpClient {
         path: String,
         body: JSONObject? = null,
         token: String? = null,
+        headers: Map<String, String> = emptyMap(),
     ): JSONObject {
         val connection = baseUrl(service, path).openConnection() as HttpURLConnection
         connection.connectTimeout = CONNECT_TIMEOUT_MILLIS
         connection.readTimeout = READ_TIMEOUT_MILLIS
         connection.requestMethod = method
         token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+        headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
         if (body != null) {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
@@ -215,8 +240,20 @@ class MacDroidHttpClient {
         return JSONObject(response)
     }
 
-    private fun baseUrl(service: MacDroidService, path: String): java.net.URL =
-        URI("http", null, service.ipAddress, service.port, path, null, null).toURL()
+    private fun baseUrl(service: MacDroidService, path: String): java.net.URL {
+        val querySeparator = path.indexOf('?')
+        val pathPart = if (querySeparator >= 0) path.substring(0, querySeparator) else path
+        val query = if (querySeparator >= 0) path.substring(querySeparator + 1) else null
+        return URI(
+            "http",
+            null,
+            service.ipAddress,
+            service.port,
+            pathPart,
+            query,
+            null,
+        ).toURL()
+    }
 
     private companion object {
         const val CONNECT_TIMEOUT_MILLIS = 5_000

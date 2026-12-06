@@ -22,7 +22,7 @@ cd android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The Android app discovers `_macdroid._tcp.` services, lets the user select a Mac, request and approve pairing, upload/open files, list Mac files, and synchronize text clipboard content.
+The Android app discovers `_macdroid._tcp.` services, requests pairing, checks host approval status, transfers files, and manually synchronizes text clipboard content.
 
 ## How to use
 
@@ -59,9 +59,18 @@ Open **MacDroid** on the Android device. Keep the app running while discovering 
 1. On the Android device, wait for the Mac to appear under **Available Macs**.
 2. Tap **Test HTTP connection** to confirm communication.
 3. Tap **Pair with this Mac** to create a pairing request.
-4. Tap **Approve pending pairing** in the Android app to complete the current API pairing flow.
+4. On the Mac, list and explicitly approve or reject the request from a terminal in the project root:
 
-After approval, the Android app stores the pairing token locally and sends it with protected file and clipboard requests. This current flow does not provide an independent macOS user approval prompt: anyone who can reach the backend can request and approve a pairing. Use only on a trusted local network. The backend has an unpair API, but the current Android UI does not expose an unpair control.
+   ```bash
+   .venv/bin/python server.py pairing pending
+   .venv/bin/python server.py pairing approve REQUEST_ID
+   # or
+   .venv/bin/python server.py pairing reject REQUEST_ID
+   ```
+
+5. On Android, tap **Check pairing status**. The app receives the bearer token only after host approval and stores it encrypted with an AES-GCM key held by Android Keystore.
+
+Pairing requests expire after five minutes. Host commands reach a loopback-only API; the MacDroid server must be running on the Mac. The Android UI cannot approve requests.
 
 ### 4. Transfer files
 
@@ -88,11 +97,12 @@ The app sends the Android primary clipboard text to the Mac, or retrieves the Ma
 ## Known limitations
 
 - The backend uses cleartext HTTP on the local network; TLS is not configured.
-- The Android pairing approval action is currently API-based and does not require independent approval at the Mac.
+- Pairing approval is controlled through a loopback-only host command, not a macOS GUI.
 - Clipboard synchronization is manual and foreground-only; it is not a continuous background service.
 - The Android app currently has a single-activity interface. Transfer pause/resume and background transfer notifications are not implemented.
 - The current UI does not expose paired-device unpairing or a transfer-history screen.
-- Use MacDroid only on a trusted local network. Do not expose its backend to the public internet.
+- HTTP traffic is not encrypted. A trusted local network does not prevent interception by other network participants.
+- Use MacDroid only on a trusted local network and do not expose its backend to the public internet.
 
 ### 6. Verify the backend
 
@@ -114,4 +124,4 @@ cd android
 ./gradlew assembleDebug
 ```
 
-The release build requires an externally supplied keystore. Do not place a keystore or password in the repository. See [docs/BUILD.md](/Users/apple/Projects/MacDroid/docs/BUILD.md) for keystore creation and environment variable setup.
+The release build requires an externally supplied keystore. Do not place a keystore or password in the repository. See [docs/BUILD.md](docs/BUILD.md) for keystore creation and environment variable setup.

@@ -29,14 +29,12 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
     private lateinit var connectionExecutor: ExecutorService
     private lateinit var clipboardManager: ClipboardManager
     private var selectedService: MacDroidService? = null
-    private var pendingPairRequestId: String? = null
     private var transferHistory = mutableListOf<String>()
     private var lastClipboardChangeId: String? = null
     private var latestMacFilename: String? = null
 
     private val prefs by lazy { getSharedPreferences("macdroid", Context.MODE_PRIVATE) }
-    private val pairedToken: String?
-        get() = prefs.getString("pair_token", null)
+    private val credentialStore by lazy { MacDroidCredentialStore(this) }
     private val deviceId: String
         get() {
             var id = prefs.getString("android_device_id", null)
@@ -219,8 +217,8 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
             setOnClickListener { requestPairing(service, this) }
         })
         card.addView(Button(this).apply {
-            text = "Approve pending pairing"
-            setOnClickListener { approvePairing(service, this) }
+            text = getString(R.string.check_pairing_status)
+            setOnClickListener { checkPairingStatus(service, this) }
         })
         val cardParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -269,14 +267,20 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
         selectedService = service
         connectionExecutor.execute {
             val result = runCatching {
-                MacDroidHttpClient().requestPairing(service, deviceId, Build.MODEL)
+                val response =
+                    MacDroidHttpClient().requestPairing(service, deviceId, Build.MODEL)
+                credentialStore.storePendingPairing(
+                    requestId = response.getString("request_id"),
+                    pollSecret = response.getString("poll_secret"),
+                    serviceId = service.id,
+                )
+                response
             }
             runOnUiThread {
                 button.isEnabled = true
                 result.fold(
-                    onSuccess = { response ->
-                        pendingPairRequestId = response.optString("request_id")
-                        connectionResultView.text = "Pairing request created. Approve it to continue."
+                    onSuccess = {
+                        connectionResultView.text = getString(R.string.pairing_status_pending)
                     },
                     onFailure = { error ->
                         connectionResultView.text =
@@ -287,44 +291,86 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
         }
     }
 
-    private fun approvePairing(service: MacDroidService, button: Button) {
-        val requestId = pendingPairRequestId
-        if (requestId.isNullOrBlank()) {
-            connectionResultView.text = "Request pairing with this Mac first."
+    private fun checkPairingStatus(service: MacDroidService, button: Button) {
+        val pending = credentialStore.getPendingPairing()
+        if (pending == null) {
+            connectionResultView.text = getString(R.string.pairing_request_missing)
+            return
+        }
+        if (pending.serviceId != service.id) {
+            connectionResultView.text = getString(R.string.pairing_wrong_device)
             return
         }
         button.isEnabled = false
         connectionExecutor.execute {
             val result = runCatching {
-                MacDroidHttpClient().approvePairing(service, requestId).optString("token")
+                val client = MacDroidHttpClient()
+                val status = client.getPairingStatus(
+                    service,
+                    pending.requestId,
+                    pending.pollSecret,
+                )
+                if (status.optString("status") == "approved") {
+                    val token = status.optString("token")
+                    if (token.isNotBlank()) {
+                        credentialStore.storePairingToken(token)
+                        client.acknowledgePairing(
+                            service,
+                            pending.requestId,
+                            pending.pollSecret,
+                        )
+                    }
+                }
+                status
             }
             runOnUiThread {
                 button.isEnabled = true
-                result.fold(
-                    onSuccess = { token ->
-                        if (token.isBlank()) {
-                            connectionResultView.text = "Pairing approval returned no token."
-                        } else {
-                            prefs.edit()
-                                .putString("pair_token", token)
-                                .putString("paired_device", service.instanceName)
-                                .apply()
-                            pendingPairRequestId = null
+                val status = result.getOrElse { error ->
+                    connectionResultView.text =
+                        getString(
+                            R.string.pairing_status_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        )
+                    return@runOnUiThread
+                }
+                when (status.optString("status")) {
+                    "pending" -> connectionResultView.text =
+                        getString(R.string.pairing_status_pending)
+                    "approved" -> {
+                        val token = status.optString("token")
+                        if (token.isNotBlank()) {
+                            prefs.edit().putString("paired_device", service.instanceName).apply()
+                            credentialStore.clearPendingPairing()
                             connectionResultView.text =
-                                "Paired securely for this local session with ${service.instanceName}"
+                                getString(R.string.pairing_status_approved)
+                        } else if (credentialStore.hasPairingToken()) {
+                            credentialStore.clearPendingPairing()
+                            connectionResultView.text =
+                                getString(R.string.pairing_status_approved)
+                        } else {
+                            connectionResultView.text =
+                                getString(R.string.pairing_status_approved_token_missing)
                         }
-                    },
-                    onFailure = { error ->
+                    }
+                    "expired" -> {
+                        credentialStore.clearPendingPairing()
                         connectionResultView.text =
-                            "Approval failed: ${error.message ?: error.javaClass.simpleName}"
-                    },
-                )
+                            getString(R.string.pairing_status_expired)
+                    }
+                    "rejected" -> {
+                        credentialStore.clearPendingPairing()
+                        connectionResultView.text =
+                            getString(R.string.pairing_status_rejected)
+                    }
+                    else -> connectionResultView.text =
+                        getString(R.string.pairing_status_unknown)
+                }
             }
         }
     }
 
     private fun openFilePicker() {
-        if (selectedService == null || pairedToken.isNullOrBlank()) {
+        if (selectedService == null || !credentialStore.hasPairingToken()) {
             connectionResultView.text = "Select and pair with a Mac before uploading."
             return
         }
@@ -344,10 +390,11 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
         if (requestCode == REQUEST_DOWNLOAD_FILE) {
             val uri = data?.data ?: return
             val service = selectedService ?: return
-            val token = pairedToken ?: return
             val filename = latestMacFilename ?: return
             connectionExecutor.execute {
                 val result = runCatching {
+                    val token = credentialStore.getPairingToken()
+                        ?: throw java.io.IOException("Pair with the Mac before downloading")
                     contentResolver.openOutputStream(uri)?.use { output ->
                         MacDroidHttpClient().downloadFile(
                             service,
@@ -382,10 +429,11 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
         if (requestCode != REQUEST_UPLOAD_FILE) return
         val uri = data?.data ?: return
         val service = selectedService ?: return
-        val token = pairedToken ?: return
         val filename = getFileName(uri)
         connectionExecutor.execute {
             val result = runCatching {
+                val token = credentialStore.getPairingToken()
+                    ?: throw java.io.IOException("Pair with the Mac before uploading")
                 contentResolver.openInputStream(uri)?.use { input ->
                     MacDroidHttpClient().uploadFile(service, token, filename, input) { sent, _ ->
                         runOnUiThread {
@@ -438,13 +486,16 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
 
     private fun listMacFiles() {
         val service = selectedService
-        val token = pairedToken
-        if (service == null || token.isNullOrBlank()) {
+        if (service == null || !credentialStore.hasPairingToken()) {
             connectionResultView.text = "Select and pair with a Mac first."
             return
         }
         connectionExecutor.execute {
-            val result = runCatching { MacDroidHttpClient().listFiles(service, token) }
+            val result = runCatching {
+                val token = credentialStore.getPairingToken()
+                    ?: throw java.io.IOException("Pair with the Mac before listing files")
+                MacDroidHttpClient().listFiles(service, token)
+            }
             runOnUiThread {
                 result.fold(
                     onSuccess = { files ->
@@ -470,8 +521,7 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
 
     private fun synchronizeClipboard() {
         val service = selectedService
-        val token = pairedToken
-        if (service == null || token.isNullOrBlank()) {
+        if (service == null || !credentialStore.hasPairingToken()) {
             connectionResultView.text = "Select and pair with a Mac first."
             return
         }
@@ -485,6 +535,8 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
         val changeId = java.util.UUID.randomUUID().toString()
         connectionExecutor.execute {
             val result = runCatching {
+                val token = credentialStore.getPairingToken()
+                    ?: throw java.io.IOException("Pair with the Mac before syncing clipboard")
                 if (clipText.isNotEmpty()) {
                     client.updateClipboard(service, token, changeId, clipText, deviceId)
                 } else {

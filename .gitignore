@@ -1,11 +1,36 @@
-.env
-prompt.md
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Python
 __pycache__/
-venv/
-.gitignore
+*.py[cod]
 .venv/
+venv/
+.env
+.env.*
+!.env.example
 .pytest_cache/
-IMPLEMENTATION.md
-.DS_Store/
-DEVELOPER_COMMANDS.md
+
+# Android / Gradle
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.kotlin/
+*.apk
+*.aab
+
+# Signing credentials
+*.jks
+*.keystore
+release.env
+
+# IDE
+.idea/
+.vscode/
+
+# Local prompt input
 prompt.md
