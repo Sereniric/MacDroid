@@ -13,8 +13,9 @@
 
 ## Known limitations
 
-- Local HTTP is cleartext and is not production TLS.
-- Android clipboard synchronization is foreground/manual rather than a silent background service.
-- Pairing approval is currently API-based; it does not include a complete native macOS approval window.
+- Local HTTP is cleartext; TLS is not configured.
+- Pairing approval is API-based and does not require an independent Mac-side approval prompt.
+- Android clipboard synchronization is manual and foreground-only.
 - Transfer pause/resume and a native macOS background transfer service are not implemented.
-- No signed release APK is included until release keystore credentials are configured outside the repository.
+- Android UI does not expose paired-device unpairing or transfer history.
+- Use only on a trusted local network; do not expose the backend to the public internet.

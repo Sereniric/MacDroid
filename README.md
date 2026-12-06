@@ -59,9 +59,9 @@ Open **MacDroid** on the Android device. Keep the app running while discovering 
 1. On the Android device, wait for the Mac to appear under **Available Macs**.
 2. Tap **Test HTTP connection** to confirm communication.
 3. Tap **Pair with this Mac** to create a pairing request.
-4. Approve the pending pairing request by tapping **Approve pending pairing**.
+4. Tap **Approve pending pairing** in the Android app to complete the current API pairing flow.
 
-After approval, the Android app stores the pairing token locally and sends it with protected file and clipboard requests. Use **unpair** through the paired-device API before discarding a device's authorization.
+After approval, the Android app stores the pairing token locally and sends it with protected file and clipboard requests. This current flow does not provide an independent macOS user approval prompt: anyone who can reach the backend can request and approve a pairing. Use only on a trusted local network. The backend has an unpair API, but the current Android UI does not expose an unpair control.
 
 ### 4. Transfer files
 
@@ -84,6 +84,15 @@ After approval, the Android app stores the pairing token locally and sends it wi
 2. Tap **Synchronize clipboard**.
 
 The app sends the Android primary clipboard text to the Mac, or retrieves the Mac clipboard state when Android clipboard text is empty. Clipboard synchronization is manual and operates only while the Android app is supported by the current foreground lifecycle.
+
+## Known limitations
+
+- The backend uses cleartext HTTP on the local network; TLS is not configured.
+- The Android pairing approval action is currently API-based and does not require independent approval at the Mac.
+- Clipboard synchronization is manual and foreground-only; it is not a continuous background service.
+- The Android app currently has a single-activity interface. Transfer pause/resume and background transfer notifications are not implemented.
+- The current UI does not expose paired-device unpairing or a transfer-history screen.
+- Use MacDroid only on a trusted local network. Do not expose its backend to the public internet.
 
 ### 6. Verify the backend
 

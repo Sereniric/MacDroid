@@ -6,3 +6,6 @@ venv/
 .venv/
 .pytest_cache/
 IMPLEMENTATION.md
+.DS_Store/
+DEVELOPER_COMMANDS.md
+prompt.md
