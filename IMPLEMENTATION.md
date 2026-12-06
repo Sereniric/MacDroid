@@ -1,4 +1,4 @@
-# MacDroid Implementation Summary
+# MacDroid 
 
 ## Overview
 
