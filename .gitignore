@@ -4,3 +4,4 @@ __pycache__/
 venv/
 .gitignore
 .venv/
+.pytest_cache/
