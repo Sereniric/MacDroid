@@ -45,8 +45,9 @@ def _get_service_hostname() -> str:
 
 
 class MdnsAdvertiser:
-    def __init__(self, port: int = 8000) -> None:
+    def __init__(self, port: int = 8000, protocol_version: str = "1") -> None:
         self._port = port
+        self._protocol_version = protocol_version
         self._zeroconf: AsyncZeroconf | None = None
         self._service_info: ServiceInfo | None = None
         self._registered = False
@@ -65,6 +66,11 @@ class MdnsAdvertiser:
             addresses=[socket.inet_aton(address) for address in local_addresses],
             port=self._port,
             server=hostname,
+            properties={
+                b"protocol": b"macdroid",
+                b"protocol_version": self._protocol_version.encode("ascii"),
+                b"app": b"MacDroid",
+            },
         )
         zeroconf = AsyncZeroconf(interfaces=local_addresses)
         self._zeroconf = zeroconf

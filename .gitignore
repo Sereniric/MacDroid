@@ -3,3 +3,4 @@ prompt.md
 __pycache__/
 venv/
 .gitignore
+.venv/
