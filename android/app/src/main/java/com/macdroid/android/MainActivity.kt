@@ -238,9 +238,7 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
         connectionResultView.text = getString(R.string.connecting_to, service.instanceName)
         connectionResultView.setTextColor(MUTED_COLOR)
         connectionExecutor.execute {
-            val result = runCatching {
-                MacDroidHttpClient().checkConnection(service)
-            }
+            val result = runCatching { MacDroidHttpClient().checkConnection(service) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 button.isEnabled = true
@@ -264,281 +262,266 @@ class MainActivity : Activity(), MacDroidNsdDiscovery.Listener {
                 )
             }
         }
+    }
 
-        private fun requestPairing(service: MacDroidService, button: Button) {
-            button.isEnabled = false
-            selectedService = service
-            connectionExecutor.execute {
-                val result = runCatching {
-                    MacDroidHttpClient().requestPairing(
-                        service,
-                        deviceId,
-                        Build.MODEL,
-                    )
-                }
-                runOnUiThread {
-                    button.isEnabled = true
-                    result.fold(
-                        onSuccess = { response ->
-                            pendingPairRequestId = response.optString("request_id")
-                            connectionResultView.text =
-                                "Pairing request created. Approve it to continue."
-                        },
-                        onFailure = { error ->
-                            connectionResultView.text =
-                                "Pairing failed: ${error.message ?: error.javaClass.simpleName}"
-                        },
-                    )
-                }
+    private fun requestPairing(service: MacDroidService, button: Button) {
+        button.isEnabled = false
+        selectedService = service
+        connectionExecutor.execute {
+            val result = runCatching {
+                MacDroidHttpClient().requestPairing(service, deviceId, Build.MODEL)
+            }
+            runOnUiThread {
+                button.isEnabled = true
+                result.fold(
+                    onSuccess = { response ->
+                        pendingPairRequestId = response.optString("request_id")
+                        connectionResultView.text = "Pairing request created. Approve it to continue."
+                    },
+                    onFailure = { error ->
+                        connectionResultView.text =
+                            "Pairing failed: ${error.message ?: error.javaClass.simpleName}"
+                    },
+                )
             }
         }
+    }
 
-        private fun approvePairing(service: MacDroidService, button: Button) {
-            val requestId = pendingPairRequestId
-            if (requestId.isNullOrBlank()) {
-                connectionResultView.text = "Request pairing with this Mac first."
-                return
+    private fun approvePairing(service: MacDroidService, button: Button) {
+        val requestId = pendingPairRequestId
+        if (requestId.isNullOrBlank()) {
+            connectionResultView.text = "Request pairing with this Mac first."
+            return
+        }
+        button.isEnabled = false
+        connectionExecutor.execute {
+            val result = runCatching {
+                MacDroidHttpClient().approvePairing(service, requestId).optString("token")
             }
-            button.isEnabled = false
-            connectionExecutor.execute {
-                val result = runCatching {
-                    val response = MacDroidHttpClient().approvePairing(service, requestId)
-                    response.optString("token")
-                }
-                runOnUiThread {
-                    button.isEnabled = true
-                    result.fold(
-                        onSuccess = { token ->
-                            if (token.isBlank()) {
-                                connectionResultView.text = "Pairing approval returned no token."
-                            } else {
-                                prefs.edit().putString("pair_token", token)
-                                    .putString("paired_device", service.instanceName)
-                                    .apply()
-                                pendingPairRequestId = null
-                                connectionResultView.text =
-                                    "Paired securely for this local session with ${service.instanceName}"
-                            }
-                        },
-                        onFailure = { error ->
-                            connectionResultView.text =
-                                "Approval failed: ${error.message ?: error.javaClass.simpleName}"
-                        },
-                    )
-                }
-            }
-
-            private fun openFilePicker() {
-                if (selectedService == null || pairedToken.isNullOrBlank()) {
-                    connectionResultView.text =
-                        "Select and pair with a Mac before uploading."
-                    return
-                }
-                startActivityForResult(
-                    Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "*/*"
-                    },
-                    REQUEST_UPLOAD_FILE,
-                )
-            }
-
-            @Deprecated("Deprecated in favor of Activity Result API")
-            override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-                super.onActivityResult(requestCode, resultCode, data)
-                if (resultCode != RESULT_OK) return
-                if (requestCode == REQUEST_DOWNLOAD_FILE) {
-                    val uri = data?.data ?: return
-                    val service = selectedService ?: return
-                    val token = pairedToken ?: return
-                    val filename = latestMacFilename ?: return
-                    connectionExecutor.execute {
-                        val result = runCatching {
-                            contentResolver.openOutputStream(uri)?.use { output ->
-                                MacDroidHttpClient().downloadFile(
-                                    service,
-                                    token,
-                                    filename,
-                                    output,
-                                ) { received, total ->
-                                    runOnUiThread {
-                                        connectionResultView.text =
-                                            "Downloading $filename: ${formatBytes(received)}" +
-                                                if (total > 0) " / ${formatBytes(total)}" else ""
-                                    }
-                                }
-                            } ?: throw java.io.IOException("Unable to create destination")
-                        }
-                        runOnUiThread {
-                            result.fold(
-                                onSuccess = {
-                                    transferHistory += "Downloaded $filename"
-                                    connectionResultView.text = "Download complete: $filename"
-                                },
-                                onFailure = { error ->
-                                    transferHistory += "Download failed: $filename"
-                                    connectionResultView.text =
-                                        "Download failed: ${error.message ?: error.javaClass.simpleName}"
-                                },
-                            )
-                        }
-                    }
-                    return
-                }
-                if (requestCode != REQUEST_UPLOAD_FILE) return
-                val uri = data?.data ?: return
-                val service = selectedService ?: return
-                val token = pairedToken ?: return
-                val filename = getFileName(uri)
-                connectionExecutor.execute {
-                    val result = runCatching {
-                        contentResolver.openInputStream(uri)?.use { input ->
-                            MacDroidHttpClient().uploadFile(
-                                service,
-                                token,
-                                filename,
-                                input,
-                            ) { sent, _ ->
-                                runOnUiThread {
-                                    connectionResultView.text =
-                                        "Uploading $filename: ${formatBytes(sent)}"
-                                }
-                            }
-                        } ?: throw java.io.IOException("Unable to open selected file")
-                    }
-                    runOnUiThread {
-                        result.fold(
-                            onSuccess = { response ->
-                                val name = response.optString("filename", filename)
-                                transferHistory += "Uploaded $name"
-                                connectionResultView.text = "Upload complete: $name"
-                            },
-                            onFailure = { error ->
-                                transferHistory += "Upload failed: $filename"
-                                connectionResultView.text =
-                                    "Upload failed: ${error.message ?: error.javaClass.simpleName}"
-                            },
-                        )
-                    }
-                }
-            }
-
-            private fun chooseDownloadDestination() {
-                val filename = latestMacFilename
-                if (filename.isNullOrBlank()) {
-                    connectionResultView.text =
-                        "List Mac files first to select the latest available file."
-                    return
-                }
-                startActivityForResult(
-                    Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "*/*"
-                        putExtra(Intent.EXTRA_TITLE, filename)
-                    },
-                    REQUEST_DOWNLOAD_FILE,
-                )
-            }
-
-            private fun getFileName(uri: Uri): String {
-                var name = uri.lastPathSegment ?: "macdroid-file"
-                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) name = it.getString(0).ifBlank { name }
-                }
-                return name
-            }
-
-            private fun listMacFiles() {
-                val service = selectedService
-                val token = pairedToken
-                if (service == null || token.isNullOrBlank()) {
-                    connectionResultView.text = "Select and pair with a Mac first."
-                    return
-                }
-                connectionExecutor.execute {
-                    val result = runCatching {
-                        MacDroidHttpClient().listFiles(service, token)
-                    }
-                    runOnUiThread {
-                        result.fold(
-                            onSuccess = { files ->
-                                if (files.length() == 0) {
-                                    connectionResultView.text = "No files are stored on this Mac."
-                                } else {
-                                    latestMacFilename = files.getJSONObject(0).optString("name")
-                                    val names = (0 until files.length()).joinToString("\n") { index ->
-                                        val file = files.getJSONObject(index)
-                                        val name = file.optString("name")
-                                        "${file.optString("name")} (${formatBytes(file.optLong("size"))})"
-                                    }
-                                    connectionResultView.text = "Mac files:\n$names"
-                                }
-                            },
-                            onFailure = { error ->
-                                connectionResultView.text =
-                                    "Unable to list files: ${error.message ?: error.javaClass.simpleName}"
-                            },
-                        )
-                    }
-                }
-            }
-
-            private fun synchronizeClipboard() {
-                val service = selectedService
-                val token = pairedToken
-                if (service == null || token.isNullOrBlank()) {
-                    connectionResultView.text = "Select and pair with a Mac first."
-                    return
-                }
-                val clipText = clipboardManager.primaryClip
-                    ?.takeIf { it.itemCount > 0 }
-                    ?.getItemAt(0)
-                    ?.text
-                    ?.toString()
-                    .orEmpty()
-                val client = MacDroidHttpClient()
-                val changeId = java.util.UUID.randomUUID().toString()
-                connectionExecutor.execute {
-                    val result = runCatching {
-                        if (clipText.isNotEmpty()) {
-                            client.updateClipboard(service, token, changeId, clipText, deviceId)
+            runOnUiThread {
+                button.isEnabled = true
+                result.fold(
+                    onSuccess = { token ->
+                        if (token.isBlank()) {
+                            connectionResultView.text = "Pairing approval returned no token."
                         } else {
-                            client.getClipboard(service, token)
+                            prefs.edit()
+                                .putString("pair_token", token)
+                                .putString("paired_device", service.instanceName)
+                                .apply()
+                            pendingPairRequestId = null
+                            connectionResultView.text =
+                                "Paired securely for this local session with ${service.instanceName}"
                         }
-                    }
-                    runOnUiThread {
-                        result.fold(
-                            onSuccess = { response ->
-                                lastClipboardChangeId = response.optString("change_id")
-                                val remoteText = response.optString("content")
-                                connectionResultView.text =
-                                    if (remoteText.isNotBlank()) {
-                                        "Clipboard synchronized: ${remoteText.take(80)}"
-                                    } else {
-                                        "Clipboard synchronized (empty)"
-                                    }
-                            },
-                            onFailure = { error ->
-                                connectionResultView.text =
-                                    "Clipboard sync failed: ${error.message ?: error.javaClass.simpleName}"
-                            },
-                        )
-                    }
-                }
-            }
-
-            private fun formatBytes(bytes: Long): String {
-                if (bytes <= 0) return "0 B"
-                val units = arrayOf("B", "KB", "MB", "GB")
-                var value = bytes.toDouble()
-                var unit = 0
-                while (value >= 1024 && unit < units.size - 1) {
-                    value /= 1024
-                    unit++
-                }
-                return String.format(java.util.Locale.US, "%.1f %s", value, units[unit])
+                    },
+                    onFailure = { error ->
+                        connectionResultView.text =
+                            "Approval failed: ${error.message ?: error.javaClass.simpleName}"
+                    },
+                )
             }
         }
+    }
+
+    private fun openFilePicker() {
+        if (selectedService == null || pairedToken.isNullOrBlank()) {
+            connectionResultView.text = "Select and pair with a Mac before uploading."
+            return
+        }
+        startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            },
+            REQUEST_UPLOAD_FILE,
+        )
+    }
+
+    @Deprecated("Deprecated in favor of Activity Result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        if (requestCode == REQUEST_DOWNLOAD_FILE) {
+            val uri = data?.data ?: return
+            val service = selectedService ?: return
+            val token = pairedToken ?: return
+            val filename = latestMacFilename ?: return
+            connectionExecutor.execute {
+                val result = runCatching {
+                    contentResolver.openOutputStream(uri)?.use { output ->
+                        MacDroidHttpClient().downloadFile(
+                            service,
+                            token,
+                            filename,
+                            output,
+                        ) { received, total ->
+                            runOnUiThread {
+                                connectionResultView.text =
+                                    "Downloading $filename: ${formatBytes(received)}" +
+                                        if (total > 0) " / ${formatBytes(total)}" else ""
+                            }
+                        }
+                    } ?: throw java.io.IOException("Unable to create destination")
+                }
+                runOnUiThread {
+                    result.fold(
+                        onSuccess = {
+                            transferHistory += "Downloaded $filename"
+                            connectionResultView.text = "Download complete: $filename"
+                        },
+                        onFailure = { error ->
+                            transferHistory += "Download failed: $filename"
+                            connectionResultView.text =
+                                "Download failed: ${error.message ?: error.javaClass.simpleName}"
+                        },
+                    )
+                }
+            }
+            return
+        }
+        if (requestCode != REQUEST_UPLOAD_FILE) return
+        val uri = data?.data ?: return
+        val service = selectedService ?: return
+        val token = pairedToken ?: return
+        val filename = getFileName(uri)
+        connectionExecutor.execute {
+            val result = runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    MacDroidHttpClient().uploadFile(service, token, filename, input) { sent, _ ->
+                        runOnUiThread {
+                            connectionResultView.text =
+                                "Uploading $filename: ${formatBytes(sent)}"
+                        }
+                    }
+                } ?: throw java.io.IOException("Unable to open selected file")
+            }
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { response ->
+                        val name = response.optString("filename", filename)
+                        transferHistory += "Uploaded $name"
+                        connectionResultView.text = "Upload complete: $name"
+                    },
+                    onFailure = { error ->
+                        transferHistory += "Upload failed: $filename"
+                        connectionResultView.text =
+                            "Upload failed: ${error.message ?: error.javaClass.simpleName}"
+                    },
+                )
+            }
+        }
+    }
+
+    private fun chooseDownloadDestination() {
+        val filename = latestMacFilename
+        if (filename.isNullOrBlank()) {
+            connectionResultView.text = "List Mac files first to select the latest available file."
+            return
+        }
+        startActivityForResult(
+            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_TITLE, filename)
+            },
+            REQUEST_DOWNLOAD_FILE,
+        )
+    }
+
+    private fun getFileName(uri: Uri): String {
+        var name = uri.lastPathSegment ?: "macdroid-file"
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) name = it.getString(0).ifBlank { name }
+        }
+        return name
+    }
+
+    private fun listMacFiles() {
+        val service = selectedService
+        val token = pairedToken
+        if (service == null || token.isNullOrBlank()) {
+            connectionResultView.text = "Select and pair with a Mac first."
+            return
+        }
+        connectionExecutor.execute {
+            val result = runCatching { MacDroidHttpClient().listFiles(service, token) }
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { files ->
+                        if (files.length() == 0) {
+                            connectionResultView.text = "No files are stored on this Mac."
+                        } else {
+                            latestMacFilename = files.getJSONObject(0).optString("name")
+                            val names = (0 until files.length()).joinToString("\n") { index ->
+                                val file = files.getJSONObject(index)
+                                "${file.optString("name")} (${formatBytes(file.optLong("size"))})"
+                            }
+                            connectionResultView.text = "Mac files:\n$names"
+                        }
+                    },
+                    onFailure = { error ->
+                        connectionResultView.text =
+                            "Unable to list files: ${error.message ?: error.javaClass.simpleName}"
+                    },
+                )
+            }
+        }
+    }
+
+    private fun synchronizeClipboard() {
+        val service = selectedService
+        val token = pairedToken
+        if (service == null || token.isNullOrBlank()) {
+            connectionResultView.text = "Select and pair with a Mac first."
+            return
+        }
+        val clipText = clipboardManager.primaryClip
+            ?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)
+            ?.text
+            ?.toString()
+            .orEmpty()
+        val client = MacDroidHttpClient()
+        val changeId = java.util.UUID.randomUUID().toString()
+        connectionExecutor.execute {
+            val result = runCatching {
+                if (clipText.isNotEmpty()) {
+                    client.updateClipboard(service, token, changeId, clipText, deviceId)
+                } else {
+                    client.getClipboard(service, token)
+                }
+            }
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { response ->
+                        lastClipboardChangeId = response.optString("change_id")
+                        val remoteText = response.optString("content")
+                        connectionResultView.text =
+                            if (remoteText.isNotBlank()) {
+                                "Clipboard synchronized: ${remoteText.take(80)}"
+                            } else {
+                                "Clipboard synchronized (empty)"
+                            }
+                    },
+                    onFailure = { error ->
+                        connectionResultView.text =
+                            "Clipboard sync failed: ${error.message ?: error.javaClass.simpleName}"
+                    },
+                )
+            }
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes <= 0) return "0 B"
+        val units = arrayOf("B", "KB", "MB", "GB")
+        var value = bytes.toDouble()
+        var unit = 0
+        while (value >= 1024 && unit < units.size - 1) {
+            value /= 1024
+            unit++
+        }
+        return String.format(java.util.Locale.US, "%.1f %s", value, units[unit])
     }
 
     private fun textView(

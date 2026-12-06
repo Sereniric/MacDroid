@@ -1,6 +1,22 @@
 # Android setup
 
-Requirements: Android Studio or JDK 17 and an Android SDK including API 36.
+Requirements: JDK 17 and an Android SDK including API 36.
+
+On macOS with Homebrew:
+
+```bash
+brew install --cask temurin@17
+export JAVA_HOME=$(/usr/libexec/java_home -v 17)
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+```
+
+The Android Gradle plugin in this project requires Java 17. Java 21 or newer is not required for this build configuration. Verify:
+
+```bash
+java -version
+adb version
+```
 
 ```bash
 cd android
