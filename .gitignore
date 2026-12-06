@@ -34,3 +34,5 @@ release.env
 
 # Local prompt input
 prompt.md
+DEVELOPER_COMMANDS.md
+IMPLEMENTATION.md
