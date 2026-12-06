@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">MacDroid</string>
+    <string name="app_subtitle">Discover a Mac on your local network</string>
+    <string name="discovery_starting">Starting discovery…</string>
+    <string name="discovery_searching">Searching for MacDroid devices</string>
+    <string name="discovery_stopped">Discovery stopped</string>
+    <string name="waiting_for_network">Waiting for a network connection</string>
+    <string name="no_devices_found">No MacDroid devices found yet.</string>
+    <string name="available_macs">Available Macs</string>
+    <string name="connection_prompt">Select a Mac and test the connection to its backend.</string>
+    <string name="device_details">Host: %1$s\nAddress: %2$s:%3$d</string>
+    <string name="test_http_connection">Test HTTP connection</string>
+    <string name="connecting_to">Connecting to %1$s…</string>
+    <string name="connection_success">Connected to %1$s at %2$s:%3$d\n%4$s</string>
+    <string name="connection_failed">Connection failed: %1$s</string>
+    <string name="network_monitor_failed">Unable to monitor network changes: %1$s</string>
+    <string name="multicast_lock_failed">Unable to enable multicast reception: %1$s</string>
+    <string name="discovery_failed">NSD discovery %1$s failed (error %2$d)</string>
+    <string name="found_device">Found %1$s</string>
+    <string name="resolve_retry">Unable to resolve %1$s; retrying</string>
+</resources>
